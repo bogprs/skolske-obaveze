@@ -37,7 +37,7 @@ header.top p{margin:4px 0 0;color:var(--muted);font-size:17px}
 .iconbtn svg{width:24px;height:24px}
 
 .tabs{display:flex;gap:10px;margin-bottom:14px}
-.tabs button{flex:1;min-height:52px;padding:8px 10px;border-radius:16px;border:2px solid var(--line);background:var(--card);font-weight:600;line-height:1.2}
+.tabs button{flex:1;min-width:0;min-height:52px;padding:8px 6px;border-radius:16px;border:2px solid var(--line);background:var(--card);font-weight:600;line-height:1.2}
 .tabs button[aria-selected="true"]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 
 .progress{margin:0 2px 14px}
@@ -177,14 +177,17 @@ function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add
 
 /* ---------- state ---------- */
 const TRI_NAMES = ['Матиш', 'Енглески', 'Фолклор'];
+const EX_DEFAULT = ['Стојим - пропелер', 'Лежим - подигнем ноге', 'Седим - подигнем сто(мак)', 'Псић', 'Стојим - пилећа крилца', 'Стојим - поздрав', 'Стојим - мешам куковима',
+  'Стојим - молитва', 'Стојим - трака окрет', 'Стојим - трака растежем', 'Клечим - молитва', 'Клечим - супермен', 'Лежим - супермен', 'Ходање - грациозно'];
 function defaults(){
   const d = t => TRI_NAMES.includes(t) ? {id: uid(), text: t, tri: true} : {id: uid(), text: t};
   const w = (s, t) => ({id: uid(), subject: s, text: t || ''});
   const weeklyT = {};
   for (const k of ORDER) weeklyT[k] = [w('Српски', 'граматика'), w('Математика', 'задаци')];
   return {
-    v: 1, tv: 5, name: '', pin: null, notif: false, lastOpen: '', remD: '', remW: '',
+    v: 1, tv: 6, name: '', pin: null, notif: false, lastOpen: '', remD: '', remW: '',
     dailyT: ['Вежбице', 'Домаћи', 'Паковање торбе', 'Учење', 'Соба сређивање 25 мин', 'Матиш', 'Енглески', 'Фолклор', 'Суђе', 'Веш', 'Рециклажа'].map(d),
+    exT: EX_DEFAULT.map(t => ({id: uid(), text: t})),
     weeklyT, days: {}, weeks: {}
   };
 }
@@ -193,7 +196,7 @@ const OLD_DAILY = 'Намести кревет|Опери зубе ујутру 
 const OLD_WEEKLY = 'Математика:домаћи задатак,Српски језик:читање|Енглески језик:нове речи,Свет око нас:|Математика:вежбање,Музичка култура:|Српски језик:писање,Енглески језик:|Математика:понављање,Ликовна култура:||';
 function migrate(){
   const tv = S.tv || 1;
-  if (tv >= 5) return;
+  if (tv >= 6) return;
   if (tv < 2) {
     const fresh = defaults(), cur = mondayOf(todayIso());
     if (S.dailyT.map(x => x.text).join('|') === OLD_DAILY) S.dailyT = fresh.dailyT;
@@ -210,7 +213,8 @@ function migrate(){
       S.dailyT.splice(i < 0 ? S.dailyT.length : i + 1, 0, {id: uid(), text: NEW});
     }
   }
-  for (const t of S.dailyT) if (TRI_NAMES.includes(t.text)) t.tri = true;   // three-state entries
+  if (tv < 4) for (const t of S.dailyT) if (TRI_NAMES.includes(t.text)) t.tri = true;   // three-state entries
+  if (!S.exT) S.exT = defaults().exT;   // exercise checklist
   const lower = x => { if (x.subject === 'Математика' && x.text === 'Задаци') x.text = 'задаци'; };
   const curMon = mondayOf(todayIso());
   for (const k of ORDER) {
@@ -219,7 +223,7 @@ function migrate(){
   }
   syncTodayDaily();
   if (tv < 5) for (const x of S.days[todayIso()].daily) if (x.tri && x.done === false) x.done = 2;   // special entries start orange
-  S.tv = 5; save();
+  S.tv = 6; save();
 }
 let S;
 function load(){
@@ -230,7 +234,8 @@ function load(){
 function save(){ try { localStorage.setItem(LS, JSON.stringify(S)); } catch(e) { toast('Чување није успело'); } }
 
 function ensureDay(d){
-  if (!S.days[d]) S.days[d] = { daily: S.dailyT.map(t => ({id: t.id, text: t.text, tri: !!t.tri, done: t.tri ? 2 : false})) };
+  if (!S.days[d]) S.days[d] = { daily: S.dailyT.map(t => ({id: t.id, text: t.text, tri: !!t.tri, done: t.tri ? 2 : false})),
+    ex: (S.exT || []).map(t => ({id: t.id, text: t.text, done: false})) };
   return S.days[d];
 }
 function ensureWeek(mon){
@@ -251,13 +256,15 @@ function applyTemplate(mon){
 function syncTodayDaily(){
   const rec = ensureDay(todayIso()), old = rec.daily;
   rec.daily = S.dailyT.map(t => { const o = old.find(x => x.id === t.id); return {id: t.id, text: t.text, tri: !!t.tri, done: o ? (o.done === 2 && !t.tri ? true : o.done) : (t.tri ? 2 : false)}; });
+  const oldEx = rec.ex || [];
+  rec.ex = (S.exT || []).map(t => ({id: t.id, text: t.text, done: !!(oldEx.find(x => x.id === t.id) || {}).done}));
 }
 const count = items => ({ total: items.length, done: items.filter(x => x.done).length });   // orange (2) counts as done
 function weekItems(d){ const w = S.weeks[mondayOf(d)]; return w ? (w.d[dowOf(d)] || []) : null; }
 function stats(d){
   const rec = S.days[d], wi = weekItems(d);
   if (!rec && !wi) return null;
-  const all = [...(rec ? rec.daily : []), ...(wi || [])];
+  const all = [...(rec ? rec.daily : []), ...(rec && rec.ex || []), ...(wi || [])];
   return count(all);
 }
 function rollover(){
@@ -348,18 +355,22 @@ function bannersHtml(){
 const views = {
   home(){
     const t = todayIso(), rec = ensureDay(t), wi = ensureWeek(mondayOf(t)).d[dowOf(t)];
-    const items = homeTab === 'daily' ? rec.daily : wi;
+    if (!rec.ex) syncTodayDaily();
+    const items = homeTab === 'daily' ? rec.daily : homeTab === 'ex' ? S.days[t].ex : wi;
+    const kind = homeTab === 'daily' ? 'd' : homeTab === 'ex' ? 'e' : 'w';
+    const emptyMsg = homeTab === 'daily' ? 'Нема дневних обавеза. Додај их у шаблону.' : homeTab === 'ex' ? 'Нема вежбица. Додај их у шаблону.' : 'Данас нема учења по плану. 🎈';
     const allDone = items.length && items.every(x => x.done);
     return `<header class="top"><div class="hello"><h1>Данас је ${DAYS[dowOf(t)]}!</h1><p>Добродошла${S.name ? ', ' + esc(S.name) : ''} 👋</p></div>
       <button class="iconbtn" data-a="menuOpen" aria-label="Мени">${MENU_SVG}</button></header>
       ${bannersHtml()}
       <div class="tabs" role="tablist">
-        <button role="tab" aria-selected="${homeTab === 'daily'}" data-a="tab" data-t="daily">Дневне обавезе</button>
-        <button role="tab" aria-selected="${homeTab === 'weekly'}" data-a="tab" data-t="weekly">Учење данас</button>
+        <button role="tab" aria-selected="${homeTab === 'ex'}" data-a="tab" data-t="ex">Вежбице</button>
+        <button role="tab" aria-selected="${homeTab === 'daily'}" data-a="tab" data-t="daily">Дневно</button>
+        <button role="tab" aria-selected="${homeTab === 'weekly'}" data-a="tab" data-t="weekly">Учење</button>
       </div>
       ${progressHtml(items)}
       ${allDone ? '<div class="bravo">Браво! Све је завршено 🎉</div>' : ''}
-      ${listHtml(homeTab === 'daily' ? 'd' : 'w', t, items, true, homeTab === 'daily' ? 'Нема дневних обавеза. Додај их у шаблону.' : 'Данас нема учења по плану. 🎈')}`;
+      ${listHtml(kind, t, items, true, emptyMsg)}`;
   },
   week(){
     const t = todayIso(), mon = mondayOf(t), w = ensureWeek(mon);
@@ -393,28 +404,31 @@ const views = {
   },
   day(){
     const d = dayView, t = todayIso(), fut = d > t;
-    let daily, wi, note = '';
+    let daily, wi, ex, note = '';
     if (fut) {
       daily = S.dailyT.map(x => ({...x, done: false}));
+      ex = (S.exT || []).map(x => ({...x, done: false}));
       wi = (weekItems(d) || S.weeklyT[dowOf(d)]).map(x => ({...x, done: false}));
       note = '<p class="hint">Ово је план за дан који тек долази.</p>';
     } else {
-      daily = S.days[d] ? S.days[d].daily : null; wi = weekItems(d);
+      daily = S.days[d] ? S.days[d].daily : null; ex = S.days[d] ? S.days[d].ex : null; wi = weekItems(d);
       if (d !== t) note = `<p class="hint">${unlocked ? 'Откључано — можеш да исправиш штиклиране обавезе.' : '🔒 За измену овог дана потребан је родитељски PIN.'}</p>`;
     }
     const noData = '<div class="card"><div class="empty">Нема података за овај дан.</div></div>';
     return subHead(cap(longDate(d)), 'cal') + note +
+      (ex ? '<h3>Вежбице</h3>' + progressHtml(fut ? null : ex) + listHtml('e', d, ex, canEdit(d) && !fut, 'Нема вежбица.') : '') +
       '<h3>Дневне обавезе</h3>' + (daily ? progressHtml(fut ? null : daily) + listHtml('d', d, daily, canEdit(d) && !fut, 'Нема обавеза.') : noData) +
       '<h3>Учење</h3>' + (wi ? progressHtml(fut ? null : wi) + listHtml('w', d, wi, canEdit(d) && !fut, 'Нема учења по плану.') : noData);
   },
   tpl(){
     let body;
-    if (tplTab === 'daily') {
-      body = `<p class="hint">Ове обавезе се појављују сваког дана. Измене важе од данас. Дугме ◐ укључује три стања за обавезу: наранџасто, зелено, празно. Такве обавезе почињу дан наранџасте, а наранџасто се рачуна као урађено.</p><div class="card">` +
-        S.dailyT.map((it, i) => `<div class="erow"><div class="f"><input type="text" value="${esc(it.text)}" data-c="dText" data-i="${i}" aria-label="Обавеза ${i+1}"></div>
-          <button class="mini" data-a="dTri" data-i="${i}" aria-pressed="${!!it.tri}" aria-label="Три стања">◐</button><button class="mini" data-a="dMove" data-i="${i}" data-n="-1" aria-label="Горе">▲</button><button class="mini" data-a="dMove" data-i="${i}" data-n="1" aria-label="Доле">▼</button>
+    if (tplTab !== 'weekly') {
+      const isEx = tplTab === 'ex';
+      body = `<p class="hint">${isEx ? 'Ове вежбице се појављују сваког дана. Измене важе од данас.' : 'Ове обавезе се појављују сваког дана. Измене важе од данас. Дугме ◐ укључује три стања за обавезу: наранџасто, зелено, празно. Такве обавезе почињу дан наранџасте, а наранџасто се рачуна као урађено.'}</p><div class="card">` +
+        curT().map((it, i) => `<div class="erow"><div class="f"><input type="text" value="${esc(it.text)}" data-c="dText" data-i="${i}" aria-label="Обавеза ${i+1}"></div>
+          ${isEx ? '' : `<button class="mini" data-a="dTri" data-i="${i}" aria-pressed="${!!it.tri}" aria-label="Три стања">◐</button>`}<button class="mini" data-a="dMove" data-i="${i}" data-n="-1" aria-label="Горе">▲</button><button class="mini" data-a="dMove" data-i="${i}" data-n="1" aria-label="Доле">▼</button>
           <button class="mini del" data-a="dDel" data-i="${i}" aria-label="Обриши">✕</button></div>`).join('') +
-        `<form class="addrow" data-f="dAdd"><input type="text" id="dNew" placeholder="Нова обавеза" maxlength="80" autocomplete="off"><button class="btn">Додај</button></form></div>`;
+        `<form class="addrow" data-f="dAdd"><input type="text" id="dNew" placeholder="${isEx ? 'Нова вежбица' : 'Нова обавеза'}" maxlength="80" autocomplete="off"><button class="btn">Додај</button></form></div>`;
     } else {
       const t = todayIso(), cur = mondayOf(t), nxt = addDays(cur, 7);
       const subjects = [...new Set(ORDER.flatMap(k => S.weeklyT[k].map(x => x.subject)).filter(Boolean))];
@@ -437,6 +451,7 @@ const views = {
             : '');
     }
     return subHead('Шаблони') + `<div class="tabs" role="tablist">
+      <button role="tab" aria-selected="${tplTab === 'ex'}" data-a="tplTab" data-t="ex">Вежбице</button>
       <button role="tab" aria-selected="${tplTab === 'daily'}" data-a="tplTab" data-t="daily">Дневни</button>
       <button role="tab" aria-selected="${tplTab === 'weekly'}" data-a="tplTab" data-t="weekly">Недељни</button></div>` + body;
   },
@@ -455,6 +470,7 @@ const views = {
     </div>`;
   }
 };
+const curT = () => tplTab === 'ex' ? S.exT : S.dailyT;
 function wkList(scope, k){
   if (scope === 't') return S.weeklyT[k];
   const mon = mondayOf(todayIso());
@@ -485,7 +501,7 @@ const A = {
     const d = ds.d, i = +ds.i;
     if (d > todayIso()) return toast('Овај дан тек долази.');
     const doIt = () => {
-      const list = ds.k === 'd' ? (S.days[d] || {}).daily : weekItems(d);
+      const list = ds.k === 'd' ? (S.days[d] || {}).daily : ds.k === 'e' ? (S.days[d] || {}).ex : weekItems(d);
       if (!list || !list[i]) return;
       const it = list[i];
       it.done = it.tri ? (it.done === 2 ? true : it.done ? false : 2) : !it.done;   // empty -> orange -> green -> empty
@@ -500,8 +516,8 @@ const A = {
   tplTab(ds){ tplTab = ds.t; render(); },
   scope(ds){ wkScope = ds.s; save(); render(true); },
   dTri(ds){ const t = S.dailyT[+ds.i]; t.tri = !t.tri; syncTodayDaily(); save(); render(true); },
-  dMove(ds){ const i = +ds.i, j = i + (+ds.n); if (j < 0 || j >= S.dailyT.length) return; [S.dailyT[i], S.dailyT[j]] = [S.dailyT[j], S.dailyT[i]]; syncTodayDaily(); save(); render(true); },
-  dDel(ds){ if (!confirm('Обрисати ову обавезу из шаблона?')) return; S.dailyT.splice(+ds.i, 1); syncTodayDaily(); save(); render(true); },
+  dMove(ds){ const L = curT(), i = +ds.i, j = i + (+ds.n); if (j < 0 || j >= L.length) return; [L[i], L[j]] = [L[j], L[i]]; syncTodayDaily(); save(); render(true); },
+  dDel(ds){ if (!confirm('Обрисати ову ставку из шаблона?')) return; curT().splice(+ds.i, 1); syncTodayDaily(); save(); render(true); },
   wAdd(ds){ wkList(wkScope, ds.k).push({id: uid(), subject: '', text: '', done: false}); save(); render(true);
     const ins = document.querySelectorAll(`[data-c="wSubj"][data-k="${ds.k}"]`); if (ins.length) ins[ins.length - 1].focus(); },
   wDel(ds){ wkList(wkScope, ds.k).splice(+ds.i, 1); save(); render(true); },
@@ -536,13 +552,13 @@ document.addEventListener('change', e => {
       const o = JSON.parse(txt);
       if (!o || o.v !== 1 || !o.dailyT || !o.weeklyT) throw 0;
       if (!confirm('Учитавање копије замениће све тренутне податке. Наставити?')) return;
-      S = o; save(); rollover(); render(); toast('Копија је учитана.');
+      S = o; save(); rollover(); migrate(); render(); toast('Копија је учитана.');
     }).catch(() => toast('Датотека није исправна копија.'));
     return;
   }
   const c = el.dataset && el.dataset.c; if (!c) return;
   const v = el.value.trim(), i = +el.dataset.i;
-  if (c === 'dText') { if (!v) { el.value = S.dailyT[i].text; return; } S.dailyT[i].text = v; syncTodayDaily(); }
+  if (c === 'dText') { if (!v) { el.value = curT()[i].text; return; } curT()[i].text = v; syncTodayDaily(); }
   if (c === 'wSubj') wkList(wkScope, el.dataset.k)[i].subject = v;
   if (c === 'wText') wkList(wkScope, el.dataset.k)[i].text = v;
   save();
@@ -551,7 +567,7 @@ document.addEventListener('submit', e => {
   const f = e.target.dataset.f; if (f !== 'dAdd') return;
   e.preventDefault();
   const v = $('#dNew').value.trim(); if (!v) return;
-  S.dailyT.push({id: uid(), text: v}); syncTodayDaily(); save(); render(true); $('#dNew').focus();
+  curT().push({id: uid(), text: v}); syncTodayDaily(); save(); render(true); $('#dNew').focus();
 });
 document.addEventListener('toggle', e => {
   const k = e.target.dataset && e.target.dataset.key; if (!k) return;
