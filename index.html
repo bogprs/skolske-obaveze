@@ -341,9 +341,9 @@ function rowHtml(kind, d, i, it, editable){
   return `<button class="row${editable ? '' : ' locked'}" role="checkbox" aria-checked="${it.done === 2 ? 'mixed' : !!it.done}" data-a="tick" data-k="${kind}" data-d="${d}" data-i="${i}">
     <span class="t">${label}</span><span class="box" aria-hidden="true">✓</span></button>`;
 }
-function listHtml(kind, d, items, editable, emptyMsg){
+function listHtml(kind, d, items, editable, emptyMsg){   // editable: bool or fn(item)
   if (!items || !items.length) return `<div class="card"><div class="empty">${emptyMsg}</div></div>`;
-  return `<div class="card">${items.map((it, i) => rowHtml(kind, d, i, it, editable)).join('')}</div>`;
+  return `<div class="card">${items.map((it, i) => rowHtml(kind, d, i, it, typeof editable === 'function' ? editable(it) : editable)).join('')}</div>`;
 }
 function progressHtml(items){
   if (!items || !items.length) return '';
@@ -355,6 +355,9 @@ const canEdit = d => d === todayIso() || unlocked;
 const exGate = d => { const r = S.days && S.days[d]; return !unlocked && !!(r && r.daily.some(x => x.link === 'ex' && !x.done)); };
 const preLeft = d => { const r = S.days && S.days[d]; return unlocked || !r ? [] : r.daily.filter(x => x.pre && !x.done).map(x => x.text); };
 const preMsg = d => `Прво заврши: ${preLeft(d).join(' и ')} 🎒 — онда на учење.`;
+const isCore = x => !!(x.link || x.pre);   // Вежбице, Домаћи, Паковање торбе, Учење
+const coreLeft = d => { const r = S.days && S.days[d]; return unlocked || !r ? [] : r.daily.filter(x => isCore(x) && !x.done).map(x => x.text); };
+const restMsg = d => `Прво заврши: ${coreLeft(d).join(', ')} ⭐ — онда остале обавезе.`;
 const GATE_MSG = 'Прво заврши вежбице 💪 — онда можеш да штиклираш остале обавезе.';
 const subHead = (title, back) => `<div class="sub"><button class="iconbtn" data-a="go" data-v="${back || 'home'}" aria-label="Назад">←</button><h2>${title}</h2></div>`;
 const MENU_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
@@ -387,9 +390,9 @@ const views = {
       </div>
       ${progressHtml(items)}
       ${allDone ? '<div class="bravo">Браво! Све је завршено 🎉</div>' : ''}
-      ${kind === 'd' && exGate(t) ? `<p class="hint">🔒 ${GATE_MSG}</p>` : ''}
+      ${kind === 'd' && exGate(t) ? `<p class="hint">🔒 ${GATE_MSG}</p>` : kind === 'd' && coreLeft(t).length ? `<p class="hint">🔒 ${restMsg(t)}</p>` : ''}
       ${kind === 'w' && items.length && preLeft(t).length ? `<p class="hint">🔒 ${preMsg(t)}</p>` : ''}
-      ${listHtml(kind, t, items, kind === 'd' ? !exGate(t) : kind !== 'w' || !preLeft(t).length, emptyMsg)}`;
+      ${listHtml(kind, t, items, kind === 'd' ? (it => !exGate(t) && (isCore(it) || !coreLeft(t).length)) : kind !== 'w' || !preLeft(t).length, emptyMsg)}`;
   },
   week(){
     const t = todayIso(), mon = mondayOf(t), w = ensureWeek(mon);
@@ -436,14 +439,14 @@ const views = {
     const noData = '<div class="card"><div class="empty">Нема података за овај дан.</div></div>';
     return subHead(cap(longDate(d)), 'cal') + note +
       (ex ? '<h3>Вежбице</h3>' + progressHtml(fut ? null : ex) + listHtml('e', d, ex, canEdit(d) && !fut, 'Нема вежбица.') : '') +
-      '<h3>Дневне обавезе</h3>' + (daily ? progressHtml(fut ? null : daily) + listHtml('d', d, daily, canEdit(d) && !fut && !exGate(d), 'Нема обавеза.') : noData) +
+      '<h3>Дневне обавезе</h3>' + (daily ? progressHtml(fut ? null : daily) + listHtml('d', d, daily, it => canEdit(d) && !fut && !exGate(d) && (isCore(it) || !coreLeft(d).length), 'Нема обавеза.') : noData) +
       '<h3>Учење</h3>' + (wi ? progressHtml(fut ? null : wi) + listHtml('w', d, wi, canEdit(d) && !fut && !preLeft(d).length, 'Нема учења по плану.') : noData);
   },
   tpl(){
     let body;
     if (tplTab !== 'weekly') {
       const isEx = tplTab === 'ex';
-      body = `<p class="hint">${isEx ? 'Ове вежбице се појављују сваког дана. Измене важе од данас.' : 'Ове обавезе се појављују сваког дана. Измене важе од данас. Дугме ◐ укључује три стања за обавезу: наранџасто, зелено, празно. Такве обавезе почињу дан наранџасте, а наранџасто се рачуна као урађено. Остале дневне обавезе могу да се штиклирају тек када су „Вежбице“ завршене. Учење се откључава тек када су „Домаћи“ и „Паковање торбе“ штиклирани. Ставке са 🔗 се штиклирају саме: „Вежбице“ када су све вежбице урађене, „Учење“ када је урађено све учење за тај дан.'}</p><div class="card">` +
+      body = `<p class="hint">${isEx ? 'Ове вежбице се појављују сваког дана. Измене важе од данас.' : 'Ове обавезе се појављују сваког дана. Измене важе од данас. Дугме ◐ укључује три стања за обавезу: наранџасто, зелено, празно. Такве обавезе почињу дан наранџасте, а наранџасто се рачуна као урађено. Остале дневне обавезе могу да се штиклирају тек када су „Вежбице“ завршене. Остале обавезе се откључавају тек када су прве четири (Вежбице, Домаћи, Паковање торбе, Учење) урађене. Учење се откључава тек када су „Домаћи“ и „Паковање торбе“ штиклирани. Ставке са 🔗 се штиклирају саме: „Вежбице“ када су све вежбице урађене, „Учење“ када је урађено све учење за тај дан.'}</p><div class="card">` +
         curT().map((it, i) => `<div class="erow"><div class="f"><input type="text" value="${esc(it.text)}" data-c="dText" data-i="${i}" aria-label="Обавеза ${i+1}"></div>
           ${isEx ? '' : `<button class="mini" data-a="dTri" data-i="${i}" aria-pressed="${!!it.tri}" aria-label="Три стања"${it.link ? ' disabled style="opacity:.3"' : ''}>${it.link ? '🔗' : '◐'}</button>`}<button class="mini" data-a="dMove" data-i="${i}" data-n="-1" aria-label="Горе">▲</button><button class="mini" data-a="dMove" data-i="${i}" data-n="1" aria-label="Доле">▼</button>
           <button class="mini del" data-a="dDel" data-i="${i}" aria-label="Обриши">✕</button></div>`).join('') +
@@ -525,6 +528,7 @@ const A = {
       const it = list[i];
       if (ds.k === 'd' && it.link) return toast(it.link === 'ex' ? 'Штиклира се сама када завршиш све вежбице.' : 'Штиклира се сама када завршиш све учење за данас.');
       if (ds.k === 'd' && exGate(d)) return toast(GATE_MSG);
+      if (ds.k === 'd' && !isCore(it) && coreLeft(d).length) return toast(restMsg(d));
       if (ds.k === 'w' && preLeft(d).length) return toast(preMsg(d));
       it.done = it.tri ? (it.done === 2 ? true : it.done ? false : 2) : !it.done;   // empty -> orange -> green -> empty
       relink(d); save(); render(true);
